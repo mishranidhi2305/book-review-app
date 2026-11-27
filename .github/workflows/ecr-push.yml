@@ -11,8 +11,10 @@ permissions:
   contents: read
 
 env:
-  AWS_REGION: ${{ vars.AWS_REGION }}          # e.g. ap-south-1
+  AWS_REGION: ${{ vars.AWS_REGION }}          # e.g. us-east-1
   ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}          # e.g. arn:aws:iam::<ACCOUNT_ID>:role/<ROLE_NAME>
+  # Single ECR repo for both images; override with repo variable ECR_REPOSITORY if the name differs
+  ECR_REPOSITORY: ${{ vars.ECR_REPOSITORY || 'book-review' }}
 
 jobs:
   build-and-push:
@@ -23,10 +25,8 @@ jobs:
         include:
           - name: backend
             context: ./backend
-            ecr_repo: book-review-backend
           - name: frontend
             context: ./frontend
-            ecr_repo: book-review-frontend
 
     steps:
       - name: Checkout
@@ -42,12 +42,14 @@ jobs:
         id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
+      # Both images share one repo, so tags are prefixed: backend-<sha>, backend-latest, frontend-<sha>, ...
       - name: Build, tag and push image
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
-          REPOSITORY: ${{ matrix.ecr_repo }}
+          NAME: ${{ matrix.name }}
           IMAGE_TAG: ${{ github.sha }}
         run: |
-          docker build -t "$REGISTRY/$REPOSITORY:$IMAGE_TAG" -t "$REGISTRY/$REPOSITORY:latest" "${{ matrix.context }}"
-          docker push "$REGISTRY/$REPOSITORY:$IMAGE_TAG"
-          docker push "$REGISTRY/$REPOSITORY:latest"
+          IMAGE="$REGISTRY/$ECR_REPOSITORY"
+          docker build -t "$IMAGE:$NAME-$IMAGE_TAG" -t "$IMAGE:$NAME-latest" "${{ matrix.context }}"
+          docker push "$IMAGE:$NAME-$IMAGE_TAG"
+          docker push "$IMAGE:$NAME-latest"
